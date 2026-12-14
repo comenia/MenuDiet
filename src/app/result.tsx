@@ -6,8 +6,17 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Button, Card, Chip, Disclaimer, Label, MacroBars, Muted, Screen, Stepper } from '@/components/ui';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { analyzeMeal, type MealAnalysis } from '@/lib/analyzeMeal';
-import { calcTargets, itemNutrients, perPerson, roundNutrients, type FoodItem } from '@/lib/nutrition';
-import { guessMealType, MEAL_TYPE_LABEL, useAppStore, type MealType } from '@/state/app-store';
+import {
+  calcTargets,
+  checkWorkoutMeal,
+  itemNutrients,
+  perPerson,
+  roundNutrients,
+  workoutMealTarget,
+  type FoodItem,
+  type MacroKey,
+} from '@/lib/nutrition';
+import { guessMealType, MEAL_TYPE_LABEL, useAppStore, workoutPhaseOf, type MealType } from '@/state/app-store';
 
 export default function ResultScreen() {
   const { photoUri } = useLocalSearchParams<{ photoUri: string }>();
@@ -18,7 +27,7 @@ export default function ResultScreen() {
   const [items, setItems] = useState<FoodItem[]>([]);
   const [people, setPeople] = useState(1);
   const [peopleConfirmed, setPeopleConfirmed] = useState(false);
-  const [mealType, setMealType] = useState<MealType>(guessMealType());
+  const [mealType, setMealType] = useState<MealType>(() => guessMealType(new Date(), profile?.workoutHour ?? null));
 
   useEffect(() => {
     let alive = true;
@@ -55,12 +64,24 @@ export default function ResultScreen() {
   }
 
   const mine = roundNutrients(perPerson(items, people));
-  // 한 끼 목표는 하루 목표의 1/3로 봅니다 (간식은 1/6).
-  const share = mealType === 'snack' ? 1 / 6 : 1 / 3;
+  // 한 끼 목표는 하루 목표의 1/3로 봅니다 (간식·운동 전후는 1/5).
+  const share = mealType === 'breakfast' || mealType === 'lunch' || mealType === 'dinner' ? 1 / 3 : 1 / 5;
   const daily = profile ? calcTargets(profile) : null;
+  const phase = workoutPhaseOf(mealType);
+  const workoutTarget = phase && profile ? workoutMealTarget(phase, profile.weightKg) : null;
+  const workoutChecks = phase && profile ? checkWorkoutMeal(phase, mine, profile.weightKg) : null;
   const mealTarget = daily
-    ? roundNutrients({ kcal: daily.kcal * share, carbs: daily.carbs * share, protein: daily.protein * share, fat: daily.fat * share })
+    ? roundNutrients({
+        kcal: daily.kcal * share,
+        // 운동 전후 끼니는 운동 영양 기준(단백질 최소량, 탄수화물 권장량)으로 막대를 그립니다.
+        carbs: workoutTarget ? workoutTarget.carbs : daily.carbs * share,
+        protein: workoutTarget ? workoutTarget.proteinMin : daily.protein * share,
+        fat: workoutTarget?.fatMax ?? daily.fat * share,
+      })
     : undefined;
+  // 벌크업 중에는 한 끼 목표를 넘겨도 괜찮습니다. 운동 직전의 지방만 경고합니다.
+  const overOk: MacroKey[] =
+    profile?.goal === 'bulk' ? (phase === 'pre' ? ['protein', 'carbs'] : ['protein', 'carbs', 'fat']) : ['protein'];
 
   function updateGrams(id: string, grams: number) {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, grams } : it)));
@@ -100,13 +121,36 @@ export default function ResultScreen() {
       </Card>
 
       <Card>
+        <Label>언제 먹었나요?</Label>
+        <View style={styles.wrap}>
+          {(Object.keys(MEAL_TYPE_LABEL) as MealType[]).map((t) => (
+            <Chip key={t} label={MEAL_TYPE_LABEL[t]} selected={mealType === t} onPress={() => setMealType(t)} />
+          ))}
+        </View>
+      </Card>
+
+      <Card>
         <View style={styles.rowBetween}>
           <Label>내 몫 {people > 1 ? `(1/${people})` : ''}</Label>
           <Text style={styles.kcal}>{mine.kcal.toLocaleString('ko-KR')} kcal</Text>
         </View>
-        <MacroBars intake={mine} target={mealTarget} />
+        <MacroBars intake={mine} target={mealTarget} overOk={overOk} />
         {mealTarget && <Muted>막대 기준: {MEAL_TYPE_LABEL[mealType]} 한 끼 목표</Muted>}
       </Card>
+
+      {workoutChecks && (
+        <Card style={{ gap: Spacing.two }}>
+          <Label>{phase === 'pre' ? '운동 전 식사 체크' : '운동 후 회복 식사 체크'}</Label>
+          {workoutChecks.map((c) => (
+            <Text key={c.text} style={[styles.check, { color: c.ok ? Colors.primaryDark : Colors.warning }]}>
+              {c.ok ? '✓' : '!'} {c.text}
+            </Text>
+          ))}
+          <Muted style={{ fontSize: 12 }}>
+            {phase === 'pre' ? '운동 1~3시간 전에 먹는 것을 권해요.' : '운동 후 2시간 안에 먹는 것을 권해요.'}
+          </Muted>
+        </Card>
+      )}
 
       <Card>
         <Label>인식한 음식 (전체 양)</Label>
@@ -129,15 +173,6 @@ export default function ResultScreen() {
             </View>
           );
         })}
-      </Card>
-
-      <Card>
-        <Label>언제 먹었나요?</Label>
-        <View style={styles.wrap}>
-          {(Object.keys(MEAL_TYPE_LABEL) as MealType[]).map((t) => (
-            <Chip key={t} label={MEAL_TYPE_LABEL[t]} selected={mealType === t} onPress={() => setMealType(t)} />
-          ))}
-        </View>
       </Card>
 
       <Button title="기록하기" onPress={save} disabled={items.length === 0} />
@@ -165,5 +200,6 @@ const styles = StyleSheet.create({
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.two },
   itemName: { fontSize: 15, fontWeight: '600', color: Colors.text },
   remove: { padding: Spacing.one },
+  check: { fontSize: 14, lineHeight: 20 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
 });

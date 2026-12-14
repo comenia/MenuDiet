@@ -11,6 +11,8 @@ export type Profile = {
   weightKg: number;
   activity: ActivityLevel;
   goal: Goal;
+  /** 평소 운동 시작 시각(0~23시). 운동하지 않으면 null. */
+  workoutHour: number | null;
 };
 
 export type Nutrients = {
@@ -30,8 +32,8 @@ export const ACTIVITY_FACTOR: Record<ActivityLevel, number> = {
 };
 
 export const GOAL_LABEL: Record<Goal, string> = {
-  diet: '다이어트',
   bulk: '벌크업',
+  diet: '다이어트',
   balanced: '균형 식단',
 };
 
@@ -166,11 +168,11 @@ export function dailyFeedback(goal: Goal, intake: Nutrients, target: Nutrients, 
   }
 
   // 하루가 충분히 지나기 전(저녁 전)에는 '부족' 경고를 하지 않습니다.
-  const judgeShortage = dayProgress >= 0.6;
+  const judgeShortage = dayProgress >= 0.85;
   for (const key of ['protein', 'carbs', 'fat'] as MacroKey[]) {
     const status = compareToTarget(intake[key], target[key], 0.15);
     const gap = Math.round(Math.abs(target[key] - intake[key]));
-    if (status === 'low' && judgeShortage) {
+    if (status === 'low' && judgeShortage && key !== 'fat') {
       tips.push(`${MACRO_LABEL[key]}이 ${gap}g 부족해요.${key === 'protein' ? ' 닭가슴살, 두부, 계란을 추천해요.' : ''}`);
     } else if (status === 'high') {
       tips.push(`${MACRO_LABEL[key]}을 ${gap}g 더 먹었어요.`);
@@ -181,4 +183,77 @@ export function dailyFeedback(goal: Goal, intake: Nutrients, target: Nutrients, 
     tips.push('벌크업 중에는 끼니마다 단백질 30g 이상을 챙겨주세요.');
   }
   return tips;
+}
+
+// ---------------------------------------------------------------------------
+// 운동 전후 끼니 (ISSN 영양 타이밍 입장문 기준, PMC5596471)
+// - 운동 후 2시간 안에 단백질 0.25~0.4 g/kg (20~40g)
+// - 운동 1~3시간 전: 탄수화물 위주, 소화를 위해 지방은 적게
+
+export type WorkoutPhase = 'pre' | 'post';
+
+export type WorkoutMealTarget = {
+  /** 최소 단백질(g) */
+  proteinMin: number;
+  /** 권장 탄수화물(g) */
+  carbs: number;
+  /** 지방 상한(g). 없으면 제한 없음 */
+  fatMax?: number;
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
+
+export function workoutMealTarget(phase: WorkoutPhase, weightKg: number): WorkoutMealTarget {
+  if (phase === 'pre') {
+    return {
+      proteinMin: Math.round(clamp(0.25 * weightKg, 15, 30)),
+      carbs: Math.round(1.0 * weightKg),
+      fatMax: 15,
+    };
+  }
+  return {
+    proteinMin: Math.round(clamp(0.4 * weightKg, 20, 40)),
+    carbs: Math.round(1.0 * weightKg),
+  };
+}
+
+export type CheckResult = { ok: boolean; text: string };
+
+/** 운동 전/후 한 끼가 목표에 맞는지 항목별로 확인합니다. */
+export function checkWorkoutMeal(phase: WorkoutPhase, meal: Nutrients, weightKg: number): CheckResult[] {
+  const t = workoutMealTarget(phase, weightKg);
+  const protein = Math.round(meal.protein);
+  const carbs = Math.round(meal.carbs);
+  const fat = Math.round(meal.fat);
+  const results: CheckResult[] = [
+    protein >= t.proteinMin
+      ? { ok: true, text: `단백질 ${protein}g (목표 ${t.proteinMin}g 이상)` }
+      : { ok: false, text: `단백질 ${t.proteinMin - protein}g 부족 (${protein}/${t.proteinMin}g). 우유·프로틴·닭가슴살을 더해보세요.` },
+    carbs >= t.carbs * 0.7
+      ? { ok: true, text: `탄수화물 ${carbs}g (권장 ${t.carbs}g)` }
+      : {
+          ok: false,
+          text: `탄수화물이 적어요 (${carbs}/${t.carbs}g). ${phase === 'pre' ? '바나나·밥·고구마로 에너지를 채우세요.' : '밥·빵으로 글리코겐을 회복하세요.'}`,
+        },
+  ];
+  if (t.fatMax !== undefined) {
+    results.push(
+      fat <= t.fatMax
+        ? { ok: true, text: `지방 ${fat}g (운동 전 ${t.fatMax}g 이하)` }
+        : { ok: false, text: `지방이 많아요 (${fat}g). 운동 전에는 소화가 느려질 수 있어요.` },
+    );
+  }
+  return results;
+}
+
+/**
+ * 운동 시작 시각 기준으로 지금 먹는 끼니가 운동 전/후인지 판단합니다.
+ * 운동 3시간 전 ~ 시작 전: 'pre', 운동 시작 후 3시간 이내(운동 1시간 + 2시간): 'post'.
+ */
+export function workoutPhaseAt(hour: number, workoutHour: number | null): WorkoutPhase | null {
+  if (workoutHour === null) return null;
+  const diff = (hour - workoutHour + 24) % 24; // 운동 시작 이후 경과 시간
+  if (diff < 3) return 'post';
+  if (diff >= 21) return 'pre';
+  return null;
 }

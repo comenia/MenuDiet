@@ -2,7 +2,7 @@ import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { Button, Card, Chip, Label, Muted, Screen, Title } from '@/components/ui';
+import { Button, Card, Chip, Label, Muted, Screen, Stepper, Title } from '@/components/ui';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import {
   ACTIVITY_LABEL,
@@ -16,8 +16,8 @@ import {
 import { useAppStore } from '@/state/app-store';
 
 const GOAL_DESC: Record<Goal, string> = {
+  bulk: '근육을 키우고 싶어요. 열량과 단백질을 충분히, 운동 전후 식사까지 챙겨요.',
   diet: '체지방을 줄이고 싶어요. 열량은 줄이고 단백질은 넉넉히.',
-  bulk: '근육을 키우고 싶어요. 열량과 단백질을 충분히.',
   balanced: '지금 체중을 유지하며 골고루 먹고 싶어요.',
 };
 
@@ -42,19 +42,21 @@ function NumberField({ label, value, onChange, unit }: { label: string; value: s
 
 export default function OnboardingScreen() {
   const { profile, setProfile } = useAppStore();
-  const [goal, setGoal] = useState<Goal>(profile?.goal ?? 'diet');
+  const [goal, setGoal] = useState<Goal>(profile?.goal ?? 'bulk');
   const [sex, setSex] = useState<Sex>(profile?.sex ?? 'female');
   const [age, setAge] = useState(profile ? String(profile.age) : '');
   const [height, setHeight] = useState(profile ? String(profile.heightCm) : '');
   const [weight, setWeight] = useState(profile ? String(profile.weightKg) : '');
   const [activity, setActivity] = useState<ActivityLevel>(profile?.activity ?? 'light');
   const [over14, setOver14] = useState(!!profile);
+  const [works, setWorks] = useState(profile ? profile.workoutHour !== null : true);
+  const [workoutHour, setWorkoutHour] = useState(profile?.workoutHour ?? 19);
 
   const ageN = Number(age);
   const heightN = Number(height);
   const weightN = Number(weight);
   const valid = ageN >= 14 && ageN <= 100 && heightN >= 100 && heightN <= 230 && weightN >= 30 && weightN <= 250;
-  const draft: Profile | null = valid ? { sex, age: ageN, heightCm: heightN, weightKg: weightN, activity, goal } : null;
+  const draft: Profile | null = valid ? { sex, age: ageN, heightCm: heightN, weightKg: weightN, activity, goal, workoutHour: works ? workoutHour : null } : null;
   const preview = draft ? calcTargets(draft) : null;
 
   function save() {
@@ -106,6 +108,21 @@ export default function OnboardingScreen() {
         </View>
       </Card>
 
+      <Card>
+        <Label>보통 몇 시에 운동하세요?</Label>
+        <Muted>운동 전후 식사를 알맞게 안내하는 데 써요.</Muted>
+        <View style={styles.row}>
+          <Chip label="운동해요" selected={works} onPress={() => setWorks(true)} />
+          <Chip label="운동 안 해요" selected={!works} onPress={() => setWorks(false)} />
+        </View>
+        {works && (
+          <View style={styles.hourRow}>
+            <Text style={{ color: Colors.text, fontSize: 15 }}>운동 시작</Text>
+            <Stepper value={workoutHour} onChange={setWorkoutHour} min={0} max={23} unit="시" />
+          </View>
+        )}
+      </Card>
+
       {preview && (
         <Card style={{ backgroundColor: Colors.primarySoft, borderColor: Colors.primarySoft, gap: Spacing.one }}>
           <Text style={styles.previewTitle}>하루 목표 {preview.kcal.toLocaleString('ko-KR')}kcal</Text>
@@ -134,6 +151,7 @@ export default function OnboardingScreen() {
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: Spacing.two },
+  hourRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
   goalCard: {
     backgroundColor: Colors.card,

@@ -1,15 +1,23 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 
-import type { FoodItem, Profile } from '@/lib/nutrition';
+import { workoutPhaseAt, type FoodItem, type Profile, type WorkoutPhase } from '@/lib/nutrition';
 
-export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'preWorkout' | 'postWorkout';
 
 export const MEAL_TYPE_LABEL: Record<MealType, string> = {
+  preWorkout: '운동 전',
+  postWorkout: '운동 후',
   breakfast: '아침',
   lunch: '점심',
   dinner: '저녁',
   snack: '간식',
 };
+
+export function workoutPhaseOf(t: MealType): WorkoutPhase | null {
+  if (t === 'preWorkout') return 'pre';
+  if (t === 'postWorkout') return 'post';
+  return null;
+}
 
 export type Meal = {
   id: string;
@@ -63,8 +71,12 @@ export function isSameDay(a: number, b: number): boolean {
   return da.getFullYear() === db.getFullYear() && da.getMonth() === db.getMonth() && da.getDate() === db.getDate();
 }
 
-export function guessMealType(now = new Date()): MealType {
+/** 운동 시각 근처면 운동 전/후, 아니면 시간대로 끼니를 추정합니다. */
+export function guessMealType(now: Date, workoutHour: number | null): MealType {
   const h = now.getHours();
+  const phase = workoutPhaseAt(h, workoutHour);
+  if (phase === 'pre') return 'preWorkout';
+  if (phase === 'post') return 'postWorkout';
   if (h < 10) return 'breakfast';
   if (h < 15) return 'lunch';
   if (h < 21) return 'dinner';

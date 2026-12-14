@@ -5,9 +5,19 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Disclaimer, MacroBars, Muted, ProgressBar, Screen, Title } from '@/components/ui';
 import { Colors, Radius, Spacing } from '@/constants/theme';
 import { useNow } from '@/hooks/use-now';
-import { calcTargets, dailyFeedback, GOAL_LABEL, perPerson, roundNutrients, sumNutrients } from '@/lib/nutrition';
+import {
+  calcTargets,
+  dailyFeedback,
+  GOAL_LABEL,
+  perPerson,
+  roundNutrients,
+  sumNutrients,
+  workoutMealTarget,
+  workoutPhaseAt,
+  type Profile,
+} from '@/lib/nutrition';
 import { pickMealPhoto } from '@/lib/pick-photo';
-import { isSameDay, MEAL_TYPE_LABEL, useAppStore } from '@/state/app-store';
+import { isSameDay, MEAL_TYPE_LABEL, useAppStore, type Meal } from '@/state/app-store';
 
 export default function TodayScreen() {
   const { profile, meals } = useAppStore();
@@ -40,6 +50,8 @@ export default function TodayScreen() {
         <ProgressBar value={intake.kcal} max={target.kcal} color={Colors.primary} />
         <MacroBars intake={intake} target={target} />
       </Card>
+
+      {profile.workoutHour !== null && <WorkoutCard profile={profile} todayMeals={todayMeals} hour={hour} />}
 
       {todayMeals.length > 0 && (
         <Card style={{ backgroundColor: Colors.primarySoft, borderColor: Colors.primarySoft, gap: Spacing.two }}>
@@ -86,7 +98,49 @@ export default function TodayScreen() {
   );
 }
 
+function WorkoutCard({ profile, todayMeals, hour }: { profile: Profile; todayMeals: Meal[]; hour: number }) {
+  const workoutHour = profile.workoutHour ?? 0;
+  const phase = workoutPhaseAt(hour, workoutHour);
+  const rows = (['pre', 'post'] as const).map((p) => {
+    const meal = todayMeals.find((m) => m.mealType === (p === 'pre' ? 'preWorkout' : 'postWorkout'));
+    const target = workoutMealTarget(p, profile.weightKg);
+    const protein = meal ? Math.round(perPerson(meal.items, meal.people).protein) : null;
+    return { p, label: p === 'pre' ? '운동 전' : '운동 후', target, protein };
+  });
+
+  let tip: string;
+  if (phase === 'pre') {
+    const left = (workoutHour - hour + 24) % 24;
+    tip = `운동 ${left}시간 전이에요. 밥·바나나처럼 탄수화물 위주로, 기름진 음식은 피해서 드세요.`;
+  } else if (phase === 'post') {
+    tip = `운동 후 2시간 안에 단백질 ${rows[1].target.proteinMin}g 이상과 탄수화물을 함께 드세요.`;
+  } else {
+    tip = `오늘 ${workoutHour}시 운동 예정이에요. 단백질은 3~4시간 간격으로 나눠 드세요.`;
+  }
+
+  return (
+    <Card style={{ gap: Spacing.two }}>
+      <Text style={styles.sectionTitle}>운동 전후 식사</Text>
+      {rows.map((r) => (
+        <View key={r.p} style={styles.workoutRow}>
+          <Text style={styles.workoutLabel}>{r.label}</Text>
+          {r.protein === null ? (
+            <Muted>아직 기록 없음</Muted>
+          ) : (
+            <Text style={{ color: r.protein >= r.target.proteinMin ? Colors.primaryDark : Colors.warning, fontWeight: '600' }}>
+              {r.protein >= r.target.proteinMin ? '✓' : '!'} 단백질 {r.protein}/{r.target.proteinMin}g
+            </Text>
+          )}
+        </View>
+      ))}
+      <Muted>{tip}</Muted>
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  workoutRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  workoutLabel: { fontSize: 15, fontWeight: '600', color: Colors.text },
   kcalRow: { flexDirection: 'row', alignItems: 'baseline' },
   kcalBig: { fontSize: 34, fontWeight: '800', color: Colors.text },
   kcalTarget: { fontSize: 16, color: Colors.textSecondary },

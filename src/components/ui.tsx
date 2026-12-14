@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type Vie
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Radius, Spacing } from '@/constants/theme';
-import type { Nutrients } from '@/lib/nutrition';
+import type { MacroKey, Nutrients } from '@/lib/nutrition';
 
 export function Screen({ children, edges }: { children: ReactNode; edges?: ('top' | 'bottom')[] }) {
   return (
@@ -107,9 +107,20 @@ export function Stepper({
   );
 }
 
-export function ProgressBar({ value, max, color }: { value: number; max: number; color: string }) {
+export function ProgressBar({
+  value,
+  max,
+  color,
+  overIsBad = true,
+}: {
+  value: number;
+  max: number;
+  color: string;
+  /** 목표를 넘으면 빨간색으로 표시할지. 단백질처럼 넘어도 괜찮으면 false. */
+  overIsBad?: boolean;
+}) {
   const ratio = max > 0 ? Math.min(value / max, 1) : 0;
-  const over = max > 0 && value > max * 1.1;
+  const over = overIsBad && max > 0 && value > max * 1.1;
   return (
     <View style={styles.barTrack}>
       <View style={[styles.barFill, { width: `${ratio * 100}%`, backgroundColor: over ? Colors.danger : color }]} />
@@ -123,8 +134,19 @@ const MACROS = [
   { key: 'fat', label: '지방', color: Colors.fat },
 ] as const;
 
-/** 탄단지 막대 3개. target이 없으면 섭취량만 보여줍니다. */
-export function MacroBars({ intake, target }: { intake: Nutrients; target?: Nutrients }) {
+/**
+ * 탄단지 막대 3개. target이 없으면 섭취량만 보여줍니다.
+ * overOk에 든 영양소는 목표를 넘어도 빨간색으로 표시하지 않습니다 (예: 벌크업 중 단백질·탄수화물).
+ */
+export function MacroBars({
+  intake,
+  target,
+  overOk = ['protein'],
+}: {
+  intake: Nutrients;
+  target?: Nutrients;
+  overOk?: MacroKey[];
+}) {
   return (
     <View style={{ gap: Spacing.three }}>
       {MACROS.map((m) => (
@@ -135,7 +157,12 @@ export function MacroBars({ intake, target }: { intake: Nutrients; target?: Nutr
               {Math.round(intake[m.key])}g{target ? ` / ${target[m.key]}g` : ''}
             </Text>
           </View>
-          <ProgressBar value={intake[m.key]} max={target ? target[m.key] : intake[m.key] || 1} color={m.color} />
+          <ProgressBar
+            value={intake[m.key]}
+            max={target ? target[m.key] : intake[m.key] || 1}
+            color={m.color}
+            overIsBad={!overOk.includes(m.key)}
+          />
         </View>
       ))}
     </View>

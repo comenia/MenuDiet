@@ -3,15 +3,18 @@ import { test } from 'node:test';
 
 import {
   calcBmr,
+  checkWorkoutMeal,
   calcTargets,
   compareToTarget,
   dailyFeedback,
   perPerson,
   type FoodItem,
   type Profile,
+  workoutMealTarget,
+  workoutPhaseAt,
 } from './nutrition.ts';
 
-const male: Profile = { sex: 'male', age: 30, heightCm: 175, weightKg: 75, activity: 'moderate', goal: 'balanced' };
+const male: Profile = { sex: 'male', age: 30, heightCm: 175, weightKg: 75, activity: 'moderate', goal: 'balanced', workoutHour: 19 };
 
 test('Mifflin-St Jeor 기초대사량', () => {
   // 10*75 + 6.25*175 - 5*30 + 5 = 1698.75
@@ -37,7 +40,7 @@ test('탄단지 열량 합이 목표 열량과 거의 같음', () => {
 });
 
 test('다이어트 목표는 최소 열량 아래로 내려가지 않음', () => {
-  const small: Profile = { sex: 'female', age: 60, heightCm: 150, weightKg: 45, activity: 'sedentary', goal: 'diet' };
+  const small: Profile = { sex: 'female', age: 60, heightCm: 150, weightKg: 45, activity: 'sedentary', goal: 'diet', workoutHour: null };
   assert.equal(calcTargets(small).kcal, 1200);
 });
 
@@ -62,4 +65,30 @@ test('저녁 전에는 부족 경고를 하지 않음', () => {
   assert.match(morning[0], /1,400kcal/);
   const night = dailyFeedback('diet', intake, target, 1);
   assert.ok(night.some((t) => t.includes('단백질이 80g 부족')));
+});
+
+test('운동 후 단백질 목표는 0.4g/kg, 20~40g 범위', () => {
+  assert.equal(workoutMealTarget('post', 75).proteinMin, 30);
+  assert.equal(workoutMealTarget('post', 120).proteinMin, 40);
+  assert.equal(workoutMealTarget('post', 40).proteinMin, 20);
+  assert.equal(workoutMealTarget('pre', 75).fatMax, 15);
+});
+
+test('운동 후 끼니 점검', () => {
+  const shake = { kcal: 300, carbs: 20, protein: 35, fat: 5 };
+  const res = checkWorkoutMeal('post', shake, 75);
+  assert.equal(res[0].ok, true);
+  assert.equal(res[1].ok, false); // 탄수화물 20/75g
+  const fatty = checkWorkoutMeal('pre', { kcal: 700, carbs: 80, protein: 25, fat: 30 }, 75);
+  assert.equal(fatty.length, 3);
+  assert.equal(fatty[2].ok, false);
+});
+
+test('운동 시각 기준 전/후 판단 (자정 넘김 포함)', () => {
+  assert.equal(workoutPhaseAt(17, 19), 'pre');
+  assert.equal(workoutPhaseAt(20, 19), 'post');
+  assert.equal(workoutPhaseAt(13, 19), null);
+  assert.equal(workoutPhaseAt(0, 23), 'post');
+  assert.equal(workoutPhaseAt(22, 1), 'pre');
+  assert.equal(workoutPhaseAt(12, null), null);
 });

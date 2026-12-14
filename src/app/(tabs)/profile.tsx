@@ -20,7 +20,10 @@ export default function ProfileScreen() {
         <Muted>
           {profile.sex === 'male' ? '남성' : '여성'} · {profile.age}세 · {profile.heightCm}cm · {profile.weightKg}kg
         </Muted>
-        <Muted>{ACTIVITY_LABEL[profile.activity]}</Muted>
+        <Muted>
+          {ACTIVITY_LABEL[profile.activity]}
+          {profile.workoutHour !== null ? ` · 보통 ${profile.workoutHour}시에 운동` : ''}
+        </Muted>
         <View style={styles.targetBox}>
           <Text style={styles.targetText}>하루 {t.kcal.toLocaleString('ko-KR')}kcal</Text>
           <Text style={styles.targetSub}>
